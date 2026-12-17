@@ -38,6 +38,7 @@ import {
   useWorkspace,
 } from "../client/hooks";
 import { WorkspaceQueryProvider } from "./query-provider";
+import { useAlertDialogStore } from "@/stores/alert-dialog-store";
 
 export function WorkspaceChat({ workspaceId }: { workspaceId: string }) {
   return (
@@ -81,6 +82,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
   const deleteDocument = useDeleteDocument(workspaceId);
   const uploadDocument = useUploadDocument(workspaceId);
   const sendMessage = useSendMessage();
+  const openAlertDialog = useAlertDialogStore((state) => state.openAlertDialog);
 
   const activeConversation =
     conversations.data?.find(
@@ -335,16 +337,19 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                   conversation={conversation}
                   key={conversation.id}
                   onDelete={() => {
-                    if (window.confirm(`Delete “${conversation.title}”?`)) {
-                      deleteConversation.mutate(conversation.id, {
-                        onSuccess: () => {
-                          if (activeConversationId === conversation.id) {
-                            setSelectedConversationId(null);
-                            setIsNewChat(false);
-                          }
-                        },
-                      });
-                    }
+                    openAlertDialog({
+                      title: "Delete chat?",
+                      description: `Are you sure you want to delete "${conversation.title}"? This action cannot be undone.`,
+                      confirmLabel: "Delete chat",
+                      variant: "destructive",
+                      onConfirm: async () => {
+                        await deleteConversation.mutateAsync(conversation.id);
+                        if (activeConversationId === conversation.id) {
+                          setSelectedConversationId(null);
+                          setIsNewChat(false);
+                        }
+                      },
+                    });
                   }}
                   onRename={() => {
                     const title = window.prompt("Rename chat", conversation.title)?.trim();
@@ -489,9 +494,15 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                       aria-label={`Delete ${document.originalName}`}
                       className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground opacity-100 hover:bg-background hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
                       onClick={() => {
-                        if (window.confirm(`Delete "${document.originalName}"?`)) {
-                          deleteDocument.mutate(document.id);
-                        }
+                        openAlertDialog({
+                          title: "Delete file?",
+                          description: `Are you sure you want to delete "${document.originalName}"? This action cannot be undone.`,
+                          confirmLabel: "Delete file",
+                          variant: "destructive",
+                          onConfirm: async () => {
+                            await deleteDocument.mutateAsync(document.id);
+                          },
+                        });
                       }}
                       type="button"
                     >

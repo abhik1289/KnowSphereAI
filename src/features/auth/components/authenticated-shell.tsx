@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { SignOutButton } from "./sign-out-button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { GlobalAlertDialog } from "@/components/global-alert-dialog";
 type AuthenticatedShellProps = {
   children: ReactNode;
   name: string | null | undefined;
@@ -38,6 +39,7 @@ export function AuthenticatedShell({
         </div>
       </header>
       {children}
+      <GlobalAlertDialog />
     </>
   );
 }

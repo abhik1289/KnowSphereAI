@@ -52,6 +52,8 @@ function dataResponse(c: ApiContext, data: unknown) {
   return c.json({ success: true as const, data, meta: null });
 }
 
+// Middleware to check authentication and set userId in context
+
 api.use("*", async (c, next) => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -60,6 +62,8 @@ api.use("*", async (c, next) => {
   c.set("userId", session.user.id);
   await next();
 });
+
+// Error handling middleware
 
 api.onError((error, c) => {
   console.error("Workspace API request failed", {
@@ -82,8 +86,7 @@ async function findOwnedConversation(id: string, ownerId: string) {
 
 async function processCleanup(ownerId: string) {
   const now = new Date();
-  const cleanupItems = await db.orm.public.StorageCleanup
-    .where({ ownerId })
+  const cleanupItems = await db.orm.public.StorageCleanup.where({ ownerId })
     .orderBy((item) => item.nextAttemptAt.asc())
     .all();
   const dueItems = cleanupItems
@@ -93,9 +96,7 @@ async function processCleanup(ownerId: string) {
   for (const item of dueItems) {
     try {
       await deletePrivateFile(item.imagekitFileId);
-      await db.orm.public.StorageCleanup
-        .where({ id: item.id })
-        .delete();
+      await db.orm.public.StorageCleanup.where({ id: item.id }).delete();
     } catch (error) {
       const attempts = item.attempts + 1;
       const retryMinutes = Math.min(60, 2 ** Math.min(attempts, 6));
@@ -107,7 +108,10 @@ async function processCleanup(ownerId: string) {
       await db.orm.public.StorageCleanup.where({ id: item.id }).update({
         attempts,
         nextAttemptAt: new Date(Date.now() + retryMinutes * 60_000),
-        lastError: error instanceof Error ? error.message.slice(0, 500) : "Unknown error",
+        lastError:
+          error instanceof Error
+            ? error.message.slice(0, 500)
+            : "Unknown error",
       });
     }
   }
@@ -180,7 +184,12 @@ function messageDto(message: {
 api.get("/workspaces", async (c) => {
   const query = PaginationSchema.safeParse(c.req.query());
   if (!query.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid pagination or search.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid pagination or search.",
+    );
   }
   const { page, limit, search } = query.data;
   const ownerId = c.get("userId");
@@ -214,7 +223,12 @@ api.post("/workspaces", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = WorkspaceCreateSchema.safeParse(body);
   if (!parsed.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid workspace details.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid workspace details.",
+    );
   }
   const now = new Date();
   const workspace = await db.orm.public.Workspace.create({
@@ -232,41 +246,58 @@ api.post("/workspaces", async (c) => {
 
 api.get("/workspaces/:workspaceId", async (c) => {
   const id = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
-  if (!id.success) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!id.success)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const workspace = await findOwnedWorkspace(id.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const documents = await db.orm.public.Document.where({
     workspaceId: workspace.id,
   }).all();
   const conversations = await db.orm.public.Conversation.where({
     workspaceId: workspace.id,
   }).all();
-  return dataResponse(c, workspaceDto(workspace, documents.length, conversations.length));
+  return dataResponse(
+    c,
+    workspaceDto(workspace, documents.length, conversations.length),
+  );
 });
 
 api.patch("/workspaces/:workspaceId", async (c) => {
   const id = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
   const body = await c.req.json().catch(() => null);
   const parsed = WorkspaceUpdateSchema.safeParse(body);
-  if (!id.success) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!id.success)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   if (!parsed.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid workspace details.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid workspace details.",
+    );
   }
   const workspace = await findOwnedWorkspace(id.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
-  const updated = await db.orm.public.Workspace.where({ id: workspace.id }).update({
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  const updated = await db.orm.public.Workspace.where({
+    id: workspace.id,
+  }).update({
     ...parsed.data,
     updatedAt: new Date(),
   });
-  if (!updated) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!updated)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   return dataResponse(c, workspaceDto(updated, 0, 0));
 });
 
 api.delete("/workspaces/:workspaceId", async (c) => {
   const id = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
-  if (!id.success) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!id.success)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const workspace = await findOwnedWorkspace(id.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const documents = await db.orm.public.Document.where({
     workspaceId: workspace.id,
   }).all();
@@ -294,9 +325,11 @@ api.get("/workspaces/:workspaceId/documents", async (c) => {
     return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
-  const documents = await db.orm.public.Document
-    .where({ workspaceId: workspace.id })
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  const documents = await db.orm.public.Document.where({
+    workspaceId: workspace.id,
+  })
     .orderBy((document) => document.createdAt.desc())
     .all();
   return dataResponse(c, documents.map(documentDto));
@@ -308,15 +341,26 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
     return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const contentLength = Number(c.req.header("content-length") ?? 0);
   if (contentLength > pageSizeBytes + 1024 * 1024) {
-    return errorResponse(c, 413, "FILE_TOO_LARGE", "File exceeds the 25 MB limit.");
+    return errorResponse(
+      c,
+      413,
+      "FILE_TOO_LARGE",
+      "File exceeds the 25 MB limit.",
+    );
   }
   const form = await c.req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Select a document to upload.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Select a document to upload.",
+    );
   }
   const metadata = DocumentUploadSchema.safeParse({
     originalName: file.name,
@@ -324,7 +368,12 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
     size: file.size,
   });
   if (!metadata.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid document metadata or size.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid document metadata or size.",
+    );
   }
   let inspected: Awaited<ReturnType<typeof inspectDocumentFile>>;
   try {
@@ -340,10 +389,19 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
     checksum: inspected.checksum,
   });
   if (duplicate) {
-    return errorResponse(c, 409, "DUPLICATE_FILE", "This document is already in this workspace.");
+    return errorResponse(
+      c,
+      409,
+      "DUPLICATE_FILE",
+      "This document is already in this workspace.",
+    );
   }
 
-  const uploaded = await uploadPrivateDocument(file, c.get("userId"), workspace.id);
+  const uploaded = await uploadPrivateDocument(
+    file,
+    c.get("userId"),
+    workspace.id,
+  );
   try {
     const now = new Date();
     const document = await db.orm.public.Document.create({
@@ -374,7 +432,9 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
         attempts: 1,
         nextAttemptAt: new Date(Date.now() + 60_000),
         lastError:
-          cleanupError instanceof Error ? cleanupError.message.slice(0, 500) : "Cleanup failed",
+          cleanupError instanceof Error
+            ? cleanupError.message.slice(0, 500)
+            : "Cleanup failed",
         createdAt: new Date(),
       });
       console.error("Failed to clean up an unrecorded ImageKit upload", {
@@ -397,17 +457,22 @@ api.patch("/workspaces/:workspaceId/documents/:documentId", async (c) => {
     return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid document name.");
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
   const document = await db.orm.public.Document.first({
     id: documentId.data,
     workspaceId: workspace.id,
   });
-  if (!document) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
-  const updated = await db.orm.public.Document.where({ id: document.id }).update({
+  if (!document)
+    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  const updated = await db.orm.public.Document.where({
+    id: document.id,
+  }).update({
     originalName: parsed.data.originalName,
     updatedAt: new Date(),
   });
-  if (!updated) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  if (!updated)
+    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
   return dataResponse(c, documentDto(updated));
 });
 
@@ -418,12 +483,14 @@ api.delete("/workspaces/:workspaceId/documents/:documentId", async (c) => {
     return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
   const document = await db.orm.public.Document.first({
     id: documentId.data,
     workspaceId: workspace.id,
   });
-  if (!document) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  if (!document)
+    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
   await db.transaction(async (tx) => {
     await tx.orm.public.StorageCleanup.create({
       id: randomUUID(),
@@ -440,21 +507,29 @@ api.delete("/workspaces/:workspaceId/documents/:documentId", async (c) => {
   return dataResponse(c, { deleted: true });
 });
 
-api.get("/workspaces/:workspaceId/documents/:documentId/download", async (c) => {
-  const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
-  const documentId = DocumentIdSchema.safeParse(c.req.param("documentId"));
-  if (!workspaceId.success || !documentId.success) {
-    return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
-  }
-  const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
-  const document = await db.orm.public.Document.first({
-    id: documentId.data,
-    workspaceId: workspace.id,
-  });
-  if (!document) return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
-  return c.redirect(createPrivateFileUrl(document.storageKey), 302);
-});
+api.get(
+  "/workspaces/:workspaceId/documents/:documentId/download",
+  async (c) => {
+    const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
+    const documentId = DocumentIdSchema.safeParse(c.req.param("documentId"));
+    if (!workspaceId.success || !documentId.success) {
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    }
+    const workspace = await findOwnedWorkspace(
+      workspaceId.data,
+      c.get("userId"),
+    );
+    if (!workspace)
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    const document = await db.orm.public.Document.first({
+      id: documentId.data,
+      workspaceId: workspace.id,
+    });
+    if (!document)
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    return c.redirect(createPrivateFileUrl(document.storageKey), 302);
+  },
+);
 
 api.get("/workspaces/:workspaceId/conversations", async (c) => {
   const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
@@ -463,10 +538,16 @@ api.get("/workspaces/:workspaceId/conversations", async (c) => {
     return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   }
   if (!query.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid pagination or search.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid pagination or search.",
+    );
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const { page, limit, search } = query.data;
   let conversations = db.orm.public.Conversation.where({
     workspaceId: workspace.id,
@@ -492,10 +573,16 @@ api.post("/workspaces/:workspaceId/conversations", async (c) => {
     return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   }
   if (!parsed.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid conversation details.");
+    return errorResponse(
+      c,
+      400,
+      "VALIDATION_ERROR",
+      "Invalid conversation details.",
+    );
   }
   const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  if (!workspace) return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
+  if (!workspace)
+    return errorResponse(c, 404, "NOT_FOUND", "Workspace not found.");
   const now = new Date();
   const conversation = await db.orm.public.Conversation.create({
     id: randomUUID(),
@@ -507,51 +594,72 @@ api.post("/workspaces/:workspaceId/conversations", async (c) => {
   return dataResponse(c, conversationDto(conversation));
 });
 
-api.patch("/workspaces/:workspaceId/conversations/:conversationId", async (c) => {
-  const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
-  const conversationId = ConversationIdSchema.safeParse(c.req.param("conversationId"));
-  const body = await c.req.json().catch(() => null);
-  const parsed = ConversationUpdateSchema.safeParse(body);
-  if (!workspaceId.success || !conversationId.success) {
-    return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
-  }
-  if (!parsed.success) {
-    return errorResponse(c, 400, "VALIDATION_ERROR", "Invalid conversation title.");
-  }
-  const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  const conversation = await db.orm.public.Conversation.first({
-    id: conversationId.data,
-    workspaceId: workspaceId.data,
-  });
-  if (!workspace || !conversation) {
-    return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
-  }
-  const updated = await db.orm.public.Conversation.where({
-    id: conversation.id,
-  }).update({ title: parsed.data.title, updatedAt: new Date() });
-  if (!updated) {
-    return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
-  }
-  return dataResponse(c, conversationDto(updated));
-});
+api.patch(
+  "/workspaces/:workspaceId/conversations/:conversationId",
+  async (c) => {
+    const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
+    const conversationId = ConversationIdSchema.safeParse(
+      c.req.param("conversationId"),
+    );
+    const body = await c.req.json().catch(() => null);
+    const parsed = ConversationUpdateSchema.safeParse(body);
+    if (!workspaceId.success || !conversationId.success) {
+      return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
+    }
+    if (!parsed.success) {
+      return errorResponse(
+        c,
+        400,
+        "VALIDATION_ERROR",
+        "Invalid conversation title.",
+      );
+    }
+    const workspace = await findOwnedWorkspace(
+      workspaceId.data,
+      c.get("userId"),
+    );
+    const conversation = await db.orm.public.Conversation.first({
+      id: conversationId.data,
+      workspaceId: workspaceId.data,
+    });
+    if (!workspace || !conversation) {
+      return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
+    }
+    const updated = await db.orm.public.Conversation.where({
+      id: conversation.id,
+    }).update({ title: parsed.data.title, updatedAt: new Date() });
+    if (!updated) {
+      return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
+    }
+    return dataResponse(c, conversationDto(updated));
+  },
+);
 
-api.delete("/workspaces/:workspaceId/conversations/:conversationId", async (c) => {
-  const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
-  const conversationId = ConversationIdSchema.safeParse(c.req.param("conversationId"));
-  if (!workspaceId.success || !conversationId.success) {
-    return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
-  }
-  const workspace = await findOwnedWorkspace(workspaceId.data, c.get("userId"));
-  const conversation = await db.orm.public.Conversation.first({
-    id: conversationId.data,
-    workspaceId: workspaceId.data,
-  });
-  if (!workspace || !conversation) {
-    return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
-  }
-  await db.orm.public.Conversation.where({ id: conversation.id }).delete();
-  return dataResponse(c, { deleted: true });
-});
+api.delete(
+  "/workspaces/:workspaceId/conversations/:conversationId",
+  async (c) => {
+    const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
+    const conversationId = ConversationIdSchema.safeParse(
+      c.req.param("conversationId"),
+    );
+    if (!workspaceId.success || !conversationId.success) {
+      return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
+    }
+    const workspace = await findOwnedWorkspace(
+      workspaceId.data,
+      c.get("userId"),
+    );
+    const conversation = await db.orm.public.Conversation.first({
+      id: conversationId.data,
+      workspaceId: workspaceId.data,
+    });
+    if (!workspace || !conversation) {
+      return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
+    }
+    await db.orm.public.Conversation.where({ id: conversation.id }).delete();
+    return dataResponse(c, { deleted: true });
+  },
+);
 
 api.get("/conversations/:conversationId/messages", async (c) => {
   const conversationId = ConversationIdSchema.safeParse(
@@ -567,8 +675,9 @@ api.get("/conversations/:conversationId/messages", async (c) => {
   if (!conversation) {
     return errorResponse(c, 404, "NOT_FOUND", "Conversation not found.");
   }
-  const messages = await db.orm.public.Message
-    .where({ conversationId: conversation.id })
+  const messages = await db.orm.public.Message.where({
+    conversationId: conversation.id,
+  })
     .orderBy((message) => message.createdAt.asc())
     .all();
   return dataResponse(c, messages.map(messageDto));
@@ -601,7 +710,12 @@ api.post("/conversations/:conversationId/messages", async (c) => {
     (reusedRequest.conversationId !== conversation.id ||
       reusedRequest.role !== "user")
   ) {
-    return errorResponse(c, 409, "REQUEST_ID_REUSED", "This request ID was already used.");
+    return errorResponse(
+      c,
+      409,
+      "REQUEST_ID_REUSED",
+      "This request ID was already used.",
+    );
   }
   const userMessage =
     reusedRequest ??
@@ -614,8 +728,9 @@ api.post("/conversations/:conversationId/messages", async (c) => {
       createdAt: new Date(),
     }));
 
-  const previousMessages = await db.orm.public.Message
-    .where({ conversationId: conversation.id })
+  const previousMessages = await db.orm.public.Message.where({
+    conversationId: conversation.id,
+  })
     .limit(2)
     .all();
   const title =
@@ -635,7 +750,12 @@ api.post("/conversations/:conversationId/messages", async (c) => {
     existingAssistant &&
     existingAssistant.conversationId !== conversation.id
   ) {
-    return errorResponse(c, 409, "REQUEST_ID_REUSED", "This request ID was already used.");
+    return errorResponse(
+      c,
+      409,
+      "REQUEST_ID_REUSED",
+      "This request ID was already used.",
+    );
   }
 
   return streamSSE(
@@ -647,7 +767,8 @@ api.post("/conversations/:conversationId/messages", async (c) => {
         data: JSON.stringify({ messageId: assistantMessageId }),
       });
       const response =
-        existingAssistant?.content ?? generateDummyResponse(userMessage.content);
+        existingAssistant?.content ??
+        generateDummyResponse(userMessage.content);
       const characters = Array.from(response);
       let interrupted = false;
       stream.onAbort(() => {
@@ -685,7 +806,9 @@ api.post("/conversations/:conversationId/messages", async (c) => {
       });
       await stream.writeSSE({
         event: "message_error",
-        data: JSON.stringify({ message: "The response could not be completed." }),
+        data: JSON.stringify({
+          message: "The response could not be completed.",
+        }),
       });
     },
   );
