@@ -45,7 +45,7 @@ function WorkspaceDashboardContent() {
   }
 
   return (
-    <main className="mx-auto min-h-[calc(100vh-73px)] w-full max-w-7xl px-5 py-10 sm:px-8 lg:py-14">
+    <main className="mx-auto min-h-dvh w-full max-w-7xl px-5 py-10 sm:px-8 lg:py-14">
       <div className="flex flex-col justify-between gap-6 border-b pb-8 sm:flex-row sm:items-end">
         <div>
           <p className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground">
