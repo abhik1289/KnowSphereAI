@@ -3,9 +3,7 @@
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUp,
   FileText,
@@ -21,7 +19,10 @@ import {
   X,
 } from "lucide-react";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { SignOutButton } from "@/features/auth/components/sign-out-button";
+import { useUserProfile } from "@/features/auth/components/user-profile-provider";
 import type { ConversationDto, MessageDto } from "../shared/schemas";
 import {
   useConversations,
@@ -49,9 +50,9 @@ export function WorkspaceChat({ workspaceId }: { workspaceId: string }) {
 }
 
 function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
-  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(
-    null,
-  );
+  const [selectedConversationId, setSelectedConversationId] = useState<
+    string | null
+  >(null);
   const [isNewChat, setIsNewChat] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [conversationSearch, setConversationSearch] = useState("");
@@ -72,7 +73,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
   const conversations = useConversations(workspaceId, conversationSearch);
   const activeConversationId =
     selectedConversationId ??
-    (!isNewChat ? conversations.data?.[0]?.id ?? null : null);
+    (!isNewChat ? (conversations.data?.[0]?.id ?? null) : null);
   const messages = useMessages(activeConversationId);
   const createConversation = useCreateConversation(workspaceId);
   const renameConversation = useRenameConversation(workspaceId);
@@ -83,6 +84,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
   const uploadDocument = useUploadDocument(workspaceId);
   const sendMessage = useSendMessage();
   const openAlertDialog = useAlertDialogStore((state) => state.openAlertDialog);
+  const user = useUserProfile();
 
   const activeConversation =
     conversations.data?.find(
@@ -104,7 +106,9 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
       composer.current?.focus();
     } catch (error) {
       setIsNewChat(false);
-      setStreamError(error instanceof Error ? error.message : "Could not create chat.");
+      setStreamError(
+        error instanceof Error ? error.message : "Could not create chat.",
+      );
     }
   }
 
@@ -127,7 +131,9 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
       } catch (error) {
         setDraft(content);
         setStreamError(
-          error instanceof Error ? error.message : "Could not create a conversation.",
+          error instanceof Error
+            ? error.message
+            : "Could not create a conversation.",
         );
         return;
       }
@@ -160,13 +166,19 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
       });
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
-        setStreamError(error instanceof Error ? error.message : "The response failed.");
+        setStreamError(
+          error instanceof Error ? error.message : "The response failed.",
+        );
       }
     } finally {
       abortController.current = null;
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["messages", conversationId] }),
-        queryClient.invalidateQueries({ queryKey: ["conversations", workspaceId] }),
+        queryClient.invalidateQueries({
+          queryKey: ["messages", conversationId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["conversations", workspaceId],
+        }),
         queryClient.invalidateQueries({ queryKey: ["workspace", workspaceId] }),
       ]);
       setStreamMessageId(null);
@@ -201,7 +213,9 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
         });
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError")) {
-          setUploadError(error instanceof Error ? error.message : "Upload failed.");
+          setUploadError(
+            error instanceof Error ? error.message : "Upload failed.",
+          );
         }
         break;
       } finally {
@@ -214,8 +228,11 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
 
   if (workspace.isPending) {
     return (
-      <div className="grid min-h-[calc(100vh-73px)] place-items-center">
-        <LoaderCircle aria-label="Loading workspace" className="size-6 animate-spin" />
+      <div className="grid min-h-dvh place-items-center">
+        <LoaderCircle
+          aria-label="Loading workspace"
+          className="size-6 animate-spin"
+        />
       </div>
     );
   }
@@ -228,8 +245,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
         </p>
         <Link
           className="mt-5 inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/85"
-          href="/workspace"
-        >
+          href="/workspace">
           Back to workspaces
         </Link>
       </div>
@@ -237,7 +253,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <main className="relative flex h-[calc(100dvh-73px)] min-h-[520px] overflow-hidden bg-background">
+    <main className="relative flex h-dvh min-h-[520px] overflow-hidden bg-background">
       {sidebarOpen && (
         <button
           aria-label="Close sidebar"
@@ -247,15 +263,13 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
         />
       )}
       <aside
-        className={`absolute inset-y-0 left-0 z-40 flex w-[min(88vw,320px)] flex-col border-r bg-muted/30 transition-transform md:relative md:z-0 md:w-[290px] md:translate-x-0 ${
+        className={`absolute inset-y-0 left-0 z-40 flex w-[min(88vw,320px)] flex-col border-r bg-muted/30 transition-transform md:relative md:z-0 md:w-[300px] md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
+        }`}>
         <div className="flex items-center justify-between border-b px-4 py-4">
           <Link
             className="flex min-w-0 items-center gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            href="/workspace"
-          >
+            href="/workspace">
             <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
               <FolderOpen aria-hidden="true" className="size-4" />
             </span>
@@ -263,28 +277,30 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
               <span className="block truncate text-sm font-semibold">
                 {workspace.data.name}
               </span>
-              <span className="block text-xs text-muted-foreground">Workspace</span>
+              <span className="block text-xs text-muted-foreground">
+                Workspace
+              </span>
             </span>
           </Link>
           <button
             aria-label="Close sidebar"
             className="grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden"
             onClick={() => setSidebarOpen(false)}
-            type="button"
-          >
+            type="button">
             <X className="size-4" />
           </button>
           <button
             aria-label="Workspace actions"
             className="hidden size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:grid"
             onClick={() => {
-              const nextName = window.prompt("Rename workspace", workspace.data.name)?.trim();
+              const nextName = window
+                .prompt("Rename workspace", workspace.data.name)
+                ?.trim();
               if (nextName && nextName !== workspace.data.name) {
                 updateWorkspace.mutate({ name: nextName });
               }
             }}
-            type="button"
-          >
+            type="button">
             <MoreHorizontal aria-hidden="true" className="size-4" />
           </button>
         </div>
@@ -294,8 +310,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
             className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/85"
             disabled={createConversation.isPending}
             onClick={() => void startNewChat()}
-            type="button"
-          >
+            type="button">
             <MessageSquarePlus aria-hidden="true" className="size-4" />
             New chat
           </button>
@@ -326,7 +341,10 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
           {conversations.isPending ? (
             <div className="space-y-2 px-2">
               {[1, 2, 3].map((item) => (
-                <div className="h-9 animate-pulse rounded-lg bg-muted" key={item} />
+                <div
+                  className="h-9 animate-pulse rounded-lg bg-muted"
+                  key={item}
+                />
               ))}
             </div>
           ) : conversations.data?.length ? (
@@ -352,9 +370,14 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                     });
                   }}
                   onRename={() => {
-                    const title = window.prompt("Rename chat", conversation.title)?.trim();
+                    const title = window
+                      .prompt("Rename chat", conversation.title)
+                      ?.trim();
                     if (title && title !== conversation.title) {
-                      renameConversation.mutate({ conversationId: conversation.id, title });
+                      renameConversation.mutate({
+                        conversationId: conversation.id,
+                        title,
+                      });
                     }
                   }}
                   onSelect={() => {
@@ -367,7 +390,9 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
             </div>
           ) : (
             <p className="px-2 py-4 text-xs leading-5 text-muted-foreground">
-              {conversationSearch ? "No chats match your search." : "Your conversations will appear here."}
+              {conversationSearch
+                ? "No chats match your search."
+                : "Your conversations will appear here."}
             </p>
           )}
           {conversations.isError && (
@@ -395,8 +420,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                 aria-label="Upload documents"
                 className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
                 onClick={() => fileInput.current?.click()}
-                type="button"
-              >
+                type="button">
                 <Paperclip aria-hidden="true" className="size-3.5" />
               </button>
               <input
@@ -417,28 +441,29 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
               onDrop={(event) => {
                 event.preventDefault();
                 void handleUpload(event.dataTransfer.files);
-              }}
-            >
+              }}>
               Drop files here or{" "}
               <button
                 className="font-medium text-foreground underline-offset-4 hover:underline"
                 onClick={() => fileInput.current?.click()}
-                type="button"
-              >
+                type="button">
                 browse
               </button>
-              <p className="mt-1 text-[10px]">PDF, Office, TXT, CSV, MD · up to 25 MB</p>
+              <p className="mt-1 text-[10px]">
+                PDF, Office, TXT, CSV, MD · up to 25 MB
+              </p>
             </div>
             {uploadProgress !== null && (
-              <div aria-live="polite" className="mt-2 rounded-lg bg-muted px-3 py-2">
+              <div
+                aria-live="polite"
+                className="mt-2 rounded-lg bg-muted px-3 py-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="min-w-0 truncate">{uploadStatus}</span>
                   <button
                     aria-label="Cancel upload"
                     className="shrink-0 text-muted-foreground hover:text-foreground"
                     onClick={() => activeUpload.current?.abort()}
-                    type="button"
-                  >
+                    type="button">
                     <X className="size-3.5" />
                   </button>
                 </div>
@@ -454,7 +479,9 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
               <p className="mt-2 text-xs text-destructive">{uploadError}</p>
             )}
             {documents.isPending ? (
-              <p className="px-2 py-3 text-xs text-muted-foreground">Loading files…</p>
+              <p className="px-2 py-3 text-xs text-muted-foreground">
+                Loading files…
+              </p>
             ) : documents.isError ? (
               <p className="px-2 py-3 text-xs text-destructive">
                 {documents.error.message}
@@ -464,15 +491,16 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                 {documents.data.map((document) => (
                   <div
                     className="group flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition hover:bg-muted"
-                    key={document.id}
-                  >
-                    <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    key={document.id}>
+                    <FileText
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
                     <a
                       className="min-w-0 flex-1 truncate outline-none focus-visible:underline"
                       href={`/api/user/workspaces/${workspaceId}/documents/${document.id}/download`}
                       rel="noreferrer"
-                      target="_blank"
-                    >
+                      target="_blank">
                       {document.originalName}
                     </a>
                     <button
@@ -482,12 +510,17 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                         const originalName = window
                           .prompt("Rename document", document.originalName)
                           ?.trim();
-                        if (originalName && originalName !== document.originalName) {
-                          updateDocument.mutate({ documentId: document.id, originalName });
+                        if (
+                          originalName &&
+                          originalName !== document.originalName
+                        ) {
+                          updateDocument.mutate({
+                            documentId: document.id,
+                            originalName,
+                          });
                         }
                       }}
-                      type="button"
-                    >
+                      type="button">
                       <MoreHorizontal className="size-3.5" />
                     </button>
                     <button
@@ -504,8 +537,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                           },
                         });
                       }}
-                      type="button"
-                    >
+                      type="button">
                       <Trash2 className="size-3" />
                     </button>
                   </div>
@@ -529,64 +561,99 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
           </div>
         </div>
 
-        <div className="border-t px-4 py-3 text-[11px] leading-5 text-muted-foreground">
-          Responses are demo-only and aren&apos;t based on your files.
+        <div className="border-t px-3 py-3">
+          <div className="flex items-center gap-2.5">
+            <Avatar className="shrink-0">
+              {user.image && (
+                <AvatarImage
+                  src={user.image}
+                  alt={user.name ?? "User avatar"}
+                />
+              )}
+              <AvatarFallback>
+                {user.name?.trim()?.[0]?.toUpperCase() ?? "U"}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              {user.name && (
+                <p className="truncate text-sm font-medium leading-tight">
+                  {user.name}
+                </p>
+              )}
+              {user.email && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {user.email}
+                </p>
+              )}
+            </div>
+            <SignOutButton className="shrink-0" variant="outline" />
+          </div>
         </div>
       </aside>
 
       <section
-        className="flex min-w-0 flex-1 flex-col"
+        className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-contain"
         onDragOver={(event) => event.preventDefault()}
         onDrop={(event) => {
           if (event.dataTransfer.files.length) {
             event.preventDefault();
             void handleUpload(event.dataTransfer.files);
           }
-        }}
-      >
-        <header className="flex h-14 shrink-0 items-center justify-between border-b px-4 sm:px-6">
+        }}>
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b bg-background/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               aria-label="Open workspace sidebar"
               className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden"
               onClick={() => setSidebarOpen(true)}
-              type="button"
-            >
+              type="button">
               <Menu aria-hidden="true" className="size-4" />
             </button>
             <span className="truncate text-sm font-medium">
-              {activeConversation?.title ?? (isNewChat ? "New chat" : workspace.data.name)}
+              {activeConversation?.title ??
+                (isNewChat ? "New chat" : workspace.data.name)}
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="hidden sm:inline">{workspace.data.documentCount} documents</span>
+            <span className="hidden sm:inline">
+              {workspace.data.documentCount} documents
+            </span>
             {updateWorkspace.isError && (
-              <span className="text-destructive">{updateWorkspace.error.message}</span>
+              <span className="text-destructive">
+                {updateWorkspace.error.message}
+              </span>
             )}
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-1 flex-col">
           {activeConversationId || isNewChat ? (
-            <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4">
-              <div className="min-h-0 flex-1 overflow-y-auto py-6 sm:py-10">
+            <>
+              <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-6 sm:py-10">
                 {messages.isPending && activeConversation && (
                   <div className="space-y-4">
                     {[1, 2].map((item) => (
-                      <div className="h-20 animate-pulse rounded-2xl bg-muted/50" key={item} />
+                      <div
+                        className="h-20 animate-pulse rounded-2xl bg-muted/50"
+                        key={item}
+                      />
                     ))}
                   </div>
                 )}
                 {!messageList.length && !streamText && (
-                  <div className="flex min-h-full flex-col items-center justify-center pb-8 text-center">
+                  <div className="flex flex-1 flex-col items-center justify-center pb-8 text-center">
                     <div className="mb-5 grid size-14 place-items-center rounded-2xl border bg-card shadow-sm">
-                      <MessageSquarePlus aria-hidden="true" className="size-6" />
+                      <MessageSquarePlus
+                        aria-hidden="true"
+                        className="size-6"
+                      />
                     </div>
                     <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
                       What would you like to explore?
                     </h1>
                     <p className="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-                      Ask a question or start with a prompt. Demo replies are not grounded in your uploaded files.
+                      Ask a question or start with a prompt. Demo replies are
+                      not grounded in your uploaded files.
                     </p>
                     <div className="mt-7 grid w-full max-w-xl gap-2 sm:grid-cols-2">
                       {[
@@ -599,8 +666,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                           className="rounded-xl border bg-card px-4 py-3 text-left text-sm transition hover:border-foreground/25 hover:bg-muted/50"
                           key={prompt}
                           onClick={() => void submitMessage(undefined, prompt)}
-                          type="button"
-                        >
+                          type="button">
                           {prompt}
                         </button>
                       ))}
@@ -627,7 +693,10 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                   )}
                   {isGenerating && !streamMessageId && (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                      <LoaderCircle
+                        aria-hidden="true"
+                        className="size-4 animate-spin"
+                      />
                       Preparing a demo response…
                     </div>
                   )}
@@ -640,48 +709,60 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                   </div>
                 </div>
               </div>
-              <form className="shrink-0 pb-4 sm:pb-6" onSubmit={(event) => void submitMessage(event)}>
-                <div className="rounded-2xl border bg-card p-2 shadow-sm transition focus-within:border-foreground/25 focus-within:ring-2 focus-within:ring-ring/20">
-                  <textarea
-                    aria-label="Message"
-                    className="max-h-44 min-h-12 w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-muted-foreground"
-                    disabled={isGenerating}
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={onComposerKeyDown}
-                    placeholder="Message your workspace…"
-                    ref={composer}
-                    value={draft}
-                  />
-                  <div className="flex items-center justify-between px-1 pb-1">
-                    <span className="pl-2 text-[11px] text-muted-foreground">
-                      Enter to send · Shift + Enter for a new line
-                    </span>
-                    {isGenerating ? (
-                      <Button
-                        aria-label="Stop response"
-                        className="size-9 rounded-xl"
-                        onClick={stopGeneration}
-                        type="button"
-                      >
-                        <Square aria-hidden="true" className="size-3.5 fill-current" />
-                      </Button>
-                    ) : (
-                      <Button
-                        aria-label="Send message"
-                        className="size-9 rounded-xl"
-                        disabled={!draft.trim() || uploadProgress !== null}
-                        type="submit"
-                      >
-                        <ArrowUp aria-hidden="true" className="size-4" />
-                      </Button>
-                    )}
-                  </div>
+              <div className="sticky bottom-0 z-10 shrink-0">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none h-4 bg-gradient-to-t from-background to-transparent"
+                />
+                <div className="bg-background pb-4 sm:pb-6">
+                  <form
+                    className="mx-auto w-full max-w-3xl px-4"
+                    onSubmit={(event) => void submitMessage(event)}>
+                    <div className="rounded-2xl border bg-card p-2 shadow-sm transition focus-within:border-foreground/25 focus-within:ring-2 focus-within:ring-ring/20">
+                      <textarea
+                        aria-label="Message"
+                        className="max-h-44 min-h-12 w-full resize-y bg-transparent px-3 py-2.5 text-sm leading-6 outline-none placeholder:text-muted-foreground"
+                        disabled={isGenerating}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={onComposerKeyDown}
+                        placeholder="Message your workspace…"
+                        ref={composer}
+                        value={draft}
+                      />
+                      <div className="flex items-center justify-between px-1 pb-1">
+                        <span className="pl-2 text-[11px] text-muted-foreground">
+                          Enter to send · Shift + Enter for a new line
+                        </span>
+                        {isGenerating ? (
+                          <Button
+                            aria-label="Stop response"
+                            className="size-9 rounded-xl"
+                            onClick={stopGeneration}
+                            type="button">
+                            <Square
+                              aria-hidden="true"
+                              className="size-3.5 fill-current"
+                            />
+                          </Button>
+                        ) : (
+                          <Button
+                            aria-label="Send message"
+                            className="size-9 rounded-xl"
+                            disabled={!draft.trim() || uploadProgress !== null}
+                            type="submit">
+                            <ArrowUp aria-hidden="true" className="size-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="pt-2 text-center text-[10px] text-muted-foreground">
+                      Demo responses may be inaccurate and do not analyze your
+                      documents.
+                    </p>
+                  </form>
                 </div>
-                <p className="pt-2 text-center text-[10px] text-muted-foreground">
-                  Demo responses may be inaccurate and do not analyze your documents.
-                </p>
-              </form>
-            </div>
+              </div>
+            </>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
               <div className="mb-5 grid size-14 place-items-center rounded-2xl border bg-card shadow-sm">
@@ -694,18 +775,24 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                 {workspace.data.description ||
                   "Start a new chat or add documents to give this workspace a home."}
               </p>
-              <Button className="mt-6 gap-2 rounded-xl" onClick={() => void startNewChat()}>
+              <Button
+                className="mt-6 gap-2 rounded-xl"
+                onClick={() => void startNewChat()}>
                 <MessageSquarePlus aria-hidden="true" className="size-4" />
                 Start a chat
               </Button>
               <div className="mt-10 flex gap-6 text-center">
                 <div>
-                  <p className="text-xl font-semibold">{workspace.data.documentCount}</p>
+                  <p className="text-xl font-semibold">
+                    {workspace.data.documentCount}
+                  </p>
                   <p className="text-xs text-muted-foreground">Documents</p>
                 </div>
                 <div className="h-10 w-px bg-border" />
                 <div>
-                  <p className="text-xl font-semibold">{workspace.data.conversationCount}</p>
+                  <p className="text-xl font-semibold">
+                    {workspace.data.conversationCount}
+                  </p>
                   <p className="text-xs text-muted-foreground">Conversations</p>
                 </div>
               </div>
@@ -734,30 +821,29 @@ function ConversationRow({
     <div
       className={`group flex items-center gap-1 rounded-lg px-1 transition ${
         active ? "bg-muted" : "hover:bg-muted/70"
-      }`}
-    >
+      }`}>
       <button
         className="flex h-9 min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-xs outline-none focus-visible:underline"
         onClick={onSelect}
-        type="button"
-      >
-        <MessageSquarePlus aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        type="button">
+        <MessageSquarePlus
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
         <span className="truncate">{conversation.title}</span>
       </button>
       <button
         aria-label={`Rename ${conversation.title}`}
         className="grid size-7 shrink-0 place-items-center rounded text-muted-foreground opacity-100 hover:bg-background hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
         onClick={onRename}
-        type="button"
-      >
+        type="button">
         <MoreHorizontal aria-hidden="true" className="size-3.5" />
       </button>
       <button
         aria-label={`Delete ${conversation.title}`}
         className="grid size-7 shrink-0 place-items-center rounded text-muted-foreground opacity-100 hover:bg-background hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
         onClick={onDelete}
-        type="button"
-      >
+        type="button">
         <Trash2 aria-hidden="true" className="size-3.5" />
       </button>
     </div>
@@ -778,9 +864,12 @@ function MessageBubble({ message }: { message: MessageDto }) {
           isUser
             ? "rounded-2xl bg-muted px-4 py-3 text-sm leading-6 sm:max-w-[80%]"
             : "flex-1 pt-1 text-sm leading-7"
-        }`}
-      >
-        {isUser ? message.content : <MarkdownContent content={message.content} />}
+        }`}>
+        {isUser ? (
+          message.content
+        ) : (
+          <MarkdownContent content={message.content} />
+        )}
       </div>
     </article>
   );
@@ -791,15 +880,18 @@ function MarkdownContent({ content }: { content: string }) {
     <ReactMarkdown
       components={{
         a: ({ children, ...props }) => (
-          <a className="underline underline-offset-4" rel="noreferrer" target="_blank" {...props}>
+          <a
+            className="underline underline-offset-4"
+            rel="noreferrer"
+            target="_blank"
+            {...props}>
             {children}
           </a>
         ),
         code: ({ children, className, ...props }) => (
           <code
             className={`${className ?? ""} rounded bg-muted px-1.5 py-0.5 text-[0.9em]`}
-            {...props}
-          >
+            {...props}>
             {children}
           </code>
         ),
@@ -816,8 +908,7 @@ function MarkdownContent({ content }: { content: string }) {
           <ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>
         ),
       }}
-      remarkPlugins={[remarkGfm]}
-    >
+      remarkPlugins={[remarkGfm]}>
       {content}
     </ReactMarkdown>
   );
