@@ -20,7 +20,7 @@ export default async function MainCoreLayout({
   const session = await requireAuth();
   // console.log(session.user);
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={poppins.className}>
         <AuthenticatedShell
           image={session.user.image}

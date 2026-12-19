@@ -11,7 +11,7 @@ const poppins = Poppins({
 
 function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={poppins.className}>{children}</body>
     </html>
   );

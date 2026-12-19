@@ -11,7 +11,7 @@ const montserrat = Montserrat({
 
 function MainLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body className={`${montserrat.variable} antialiased`}>{children}</body>
     </html>
   );

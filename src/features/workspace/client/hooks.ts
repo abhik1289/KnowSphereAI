@@ -162,6 +162,22 @@ export function useDeleteDocument(workspaceId: string) {
   });
 }
 
+export function useReindexDocument(workspaceId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      apiRequest(
+        `/api/user/workspaces/${workspaceId}/documents/${documentId}/reindex`,
+        DocumentDtoSchema,
+        { method: "POST" },
+      ),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["documents", workspaceId] });
+      client.invalidateQueries({ queryKey: ["workspace", workspaceId] });
+    },
+  });
+}
+
 export function useConversations(workspaceId: string, search: string) {
   return useQuery({
     queryKey: ["conversations", workspaceId, search],

@@ -13,6 +13,7 @@ import {
   MessageSquarePlus,
   MoreHorizontal,
   Paperclip,
+  RefreshCw,
   Search,
   Square,
   Trash2,
@@ -31,6 +32,7 @@ import {
   useDeleteDocument,
   useDocuments,
   useMessages,
+  useReindexDocument,
   useRenameConversation,
   useSendMessage,
   useUpdateDocument,
@@ -81,6 +83,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
   const updateWorkspace = useUpdateWorkspace(workspaceId);
   const updateDocument = useUpdateDocument(workspaceId);
   const deleteDocument = useDeleteDocument(workspaceId);
+  const reindexDocument = useReindexDocument(workspaceId);
   const uploadDocument = useUploadDocument(workspaceId);
   const sendMessage = useSendMessage();
   const openAlertDialog = useAlertDialogStore((state) => state.openAlertDialog);
@@ -209,7 +212,12 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
         await uploadDocument.mutateAsync({
           file,
           signal: controller.signal,
-          onProgress: setUploadProgress,
+          onProgress: (progress) => {
+            setUploadProgress(progress);
+            if (progress >= 100) {
+              setUploadStatus(`Indexing ${file.name}…`);
+            }
+          },
         });
       } catch (error) {
         if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -492,10 +500,21 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                   <div
                     className="group flex items-center gap-2 rounded-lg px-2 py-2 text-xs transition hover:bg-muted"
                     key={document.id}>
-                    <FileText
-                      aria-hidden="true"
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                    />
+                    {document.processingStatus === "processing" ? (
+                      <LoaderCircle
+                        aria-label="Indexing document"
+                        className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+                      />
+                    ) : (
+                      <FileText
+                        aria-hidden="true"
+                        className={`size-3.5 shrink-0 ${
+                          document.processingStatus === "failed"
+                            ? "text-destructive"
+                            : "text-muted-foreground"
+                        }`}
+                      />
+                    )}
                     <a
                       className="min-w-0 flex-1 truncate outline-none focus-visible:underline"
                       href={`/api/user/workspaces/${workspaceId}/documents/${document.id}/download`}
@@ -503,6 +522,21 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                       target="_blank">
                       {document.originalName}
                     </a>
+                    {document.processingStatus === "failed" && (
+                      <button
+                        aria-label={`Retry indexing ${document.originalName}`}
+                        className="grid size-6 shrink-0 place-items-center rounded text-destructive hover:bg-background"
+                        disabled={reindexDocument.isPending}
+                        onClick={() => reindexDocument.mutate(document.id)}
+                        type="button">
+                        <RefreshCw
+                          aria-hidden="true"
+                          className={`size-3 ${
+                            reindexDocument.isPending ? "animate-spin" : ""
+                          }`}
+                        />
+                      </button>
+                    )}
                     <button
                       aria-label={`Rename ${document.originalName}`}
                       className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground opacity-100 hover:bg-background hover:text-foreground sm:opacity-0 sm:group-hover:opacity-100"
@@ -556,6 +590,11 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
             {updateDocument.isError && (
               <p className="px-2 py-2 text-xs text-destructive">
                 {updateDocument.error.message}
+              </p>
+            )}
+            {reindexDocument.isError && (
+              <p className="px-2 py-2 text-xs text-destructive">
+                {reindexDocument.error.message}
               </p>
             )}
           </div>
@@ -652,8 +691,8 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                       What would you like to explore?
                     </h1>
                     <p className="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-                      Ask a question or start with a prompt. Demo replies are
-                      not grounded in your uploaded files.
+                      Ask a question or start with a prompt. Answers are
+                      grounded strictly in this workspace&apos;s uploaded files.
                     </p>
                     <div className="mt-7 grid w-full max-w-xl gap-2 sm:grid-cols-2">
                       {[
@@ -697,7 +736,7 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                         aria-hidden="true"
                         className="size-4 animate-spin"
                       />
-                      Preparing a demo response…
+                      Searching workspace documents…
                     </div>
                   )}
                   <div aria-live="polite">
@@ -756,8 +795,8 @@ function WorkspaceChatContent({ workspaceId }: { workspaceId: string }) {
                       </div>
                     </div>
                     <p className="pt-2 text-center text-[10px] text-muted-foreground">
-                      Demo responses may be inaccurate and do not analyze your
-                      documents.
+                      Answers are grounded only in this workspace&apos;s
+                      uploaded files.
                     </p>
                   </form>
                 </div>
