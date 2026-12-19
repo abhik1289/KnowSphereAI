@@ -21,7 +21,17 @@ import {
   WorkspaceIdSchema,
   WorkspaceUpdateSchema,
 } from "../shared/schemas";
-import { generateDummyResponse } from "./dummy-response";
+import {
+  DocumentParsingError,
+  extractDocumentText,
+} from "./document-parser";
+import {
+  deleteDocumentVectors,
+  deleteWorkspaceNamespace,
+  getWorkspaceVectorCount,
+  indexWorkspaceDocument,
+  streamWorkspaceAnswer,
+} from "./rag-service";
 import {
   createPrivateFileUrl,
   deletePrivateFile,
@@ -72,6 +82,30 @@ api.onError((error, c) => {
   });
   return errorResponse(c, 500, "INTERNAL_ERROR", "Something went wrong.");
 });
+
+async function indexStoredDocument(
+  document: {
+    id: string;
+    workspaceId: string;
+    originalName: string;
+    storageKey: string;
+  },
+  ownerId: string,
+) {
+  const signedUrl = createPrivateFileUrl(document.storageKey);
+  const fileResponse = await fetch(signedUrl);
+  if (!fileResponse.ok) {
+    throw new Error(`Could not download file (${fileResponse.status}).`);
+  }
+  const bytes = new Uint8Array(await fileResponse.arrayBuffer());
+  await indexWorkspaceDocument({
+    bytes,
+    workspaceId: document.workspaceId,
+    documentId: document.id,
+    ownerId,
+    originalName: document.originalName,
+  });
+}
 
 async function findOwnedWorkspace(id: string, ownerId: string) {
   return db.orm.public.Workspace.first({ id, ownerId });
@@ -301,6 +335,7 @@ api.delete("/workspaces/:workspaceId", async (c) => {
   const documents = await db.orm.public.Document.where({
     workspaceId: workspace.id,
   }).all();
+  await deleteWorkspaceNamespace(workspace.id);
   await db.transaction(async (tx) => {
     for (const document of documents) {
       await tx.orm.public.StorageCleanup.create({
@@ -397,14 +432,40 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
     );
   }
 
+  let extractedText: string;
+  try {
+    extractedText = await extractDocumentText(
+      inspected.bytes,
+      metadata.data.originalName,
+    );
+  } catch (error) {
+    if (error instanceof DocumentParsingError) {
+      return errorResponse(c, 400, "DOCUMENT_UNREADABLE", error.message);
+    }
+    throw error;
+  }
+
   const uploaded = await uploadPrivateDocument(
     file,
     c.get("userId"),
     workspace.id,
   );
+  let document: {
+    id: string;
+    workspaceId: string;
+    originalName: string;
+    storageKey: string;
+    imagekitFileId: string;
+    mimeType: string;
+    size: number;
+    checksum: string;
+    processingStatus: string;
+    createdAt: Date;
+    updatedAt: Date;
+  };
   try {
     const now = new Date();
-    const document = await db.orm.public.Document.create({
+    document = await db.orm.public.Document.create({
       id: randomUUID(),
       workspaceId: workspace.id,
       originalName: metadata.data.originalName,
@@ -413,14 +474,13 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
       mimeType: metadata.data.mimeType,
       size: metadata.data.size,
       checksum: uploaded.checksum,
-      processingStatus: "ready",
+      processingStatus: "processing",
       createdAt: now,
       updatedAt: now,
     });
     await db.orm.public.Workspace.where({ id: workspace.id }).update({
       updatedAt: now,
     });
-    return dataResponse(c, documentDto(document));
   } catch (error) {
     try {
       await deletePrivateFile(uploaded.fileId);
@@ -443,7 +503,95 @@ api.post("/workspaces/:workspaceId/documents", async (c) => {
     }
     throw error;
   }
+
+  try {
+    await indexWorkspaceDocument({
+      bytes: inspected.bytes,
+      preExtractedText: extractedText,
+      workspaceId: workspace.id,
+      documentId: document.id,
+      ownerId: c.get("userId"),
+      originalName: document.originalName,
+    });
+    const readyDoc = await db.orm.public.Document.where({
+      id: document.id,
+    }).update({
+      processingStatus: "ready",
+      updatedAt: new Date(),
+    });
+    return dataResponse(c, documentDto(readyDoc ?? document));
+  } catch (error) {
+    console.error("Document indexing failed", {
+      workspaceId: workspace.id,
+      documentId: document.id,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+    const failedDoc = await db.orm.public.Document.where({
+      id: document.id,
+    }).update({
+      processingStatus: "failed",
+      updatedAt: new Date(),
+    });
+    return dataResponse(c, documentDto(failedDoc ?? document));
+  }
 });
+
+api.post(
+  "/workspaces/:workspaceId/documents/:documentId/reindex",
+  async (c) => {
+    const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
+    const documentId = DocumentIdSchema.safeParse(c.req.param("documentId"));
+    if (!workspaceId.success || !documentId.success) {
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    }
+    const workspace = await findOwnedWorkspace(
+      workspaceId.data,
+      c.get("userId"),
+    );
+    if (!workspace) {
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    }
+    const document = await db.orm.public.Document.first({
+      id: documentId.data,
+      workspaceId: workspace.id,
+    });
+    if (!document) {
+      return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+    }
+
+    await db.orm.public.Document.where({ id: document.id }).update({
+      processingStatus: "processing",
+      updatedAt: new Date(),
+    });
+
+    try {
+      await indexStoredDocument(document, c.get("userId"));
+      const updated = await db.orm.public.Document.where({
+        id: document.id,
+      }).update({
+        processingStatus: "ready",
+        updatedAt: new Date(),
+      });
+      return dataResponse(c, documentDto(updated ?? document));
+    } catch (error) {
+      console.error(
+        "Document reindex failed:",
+        document.id,
+        error instanceof Error ? error.message : String(error),
+      );
+      await db.orm.public.Document.where({ id: document.id }).update({
+        processingStatus: "failed",
+        updatedAt: new Date(),
+      });
+      return errorResponse(
+        c,
+        500,
+        "INDEXING_FAILED",
+        "Could not index this document. Check AI/Pinecone configuration and try again.",
+      );
+    }
+  },
+);
 
 api.patch("/workspaces/:workspaceId/documents/:documentId", async (c) => {
   const workspaceId = WorkspaceIdSchema.safeParse(c.req.param("workspaceId"));
@@ -491,6 +639,7 @@ api.delete("/workspaces/:workspaceId/documents/:documentId", async (c) => {
   });
   if (!document)
     return errorResponse(c, 404, "NOT_FOUND", "Document not found.");
+  await deleteDocumentVectors(workspace.id, document.id);
   await db.transaction(async (tx) => {
     await tx.orm.public.StorageCleanup.create({
       id: randomUUID(),
@@ -758,6 +907,56 @@ api.post("/conversations/:conversationId/messages", async (c) => {
     );
   }
 
+  let workspaceDocuments = await db.orm.public.Document.where({
+    workspaceId: conversation.workspaceId,
+    processingStatus: "ready",
+  }).all();
+
+  if (!existingAssistant && workspaceDocuments.length > 0) {
+    const vectorCount = await getWorkspaceVectorCount(conversation.workspaceId);
+    if (vectorCount === 0) {
+      let indexedAny = false;
+      for (const doc of workspaceDocuments) {
+        try {
+          await indexStoredDocument(doc, c.get("userId"));
+          indexedAny = true;
+        } catch (indexError) {
+          console.error(
+            "Backfill document indexing failed:",
+            doc.id,
+            indexError instanceof Error
+              ? indexError.message
+              : String(indexError),
+          );
+          if (indexError instanceof DocumentParsingError) {
+            await db.orm.public.Document.where({ id: doc.id }).update({
+              processingStatus: "failed",
+              updatedAt: new Date(),
+            });
+          }
+        }
+      }
+      if (indexedAny) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        workspaceDocuments = await db.orm.public.Document.where({
+          workspaceId: conversation.workspaceId,
+          processingStatus: "ready",
+        }).all();
+      }
+    }
+  }
+  const orderedMessages = await db.orm.public.Message.where({
+    conversationId: conversation.id,
+  })
+    .orderBy((message) => message.createdAt.asc())
+    .all();
+  const history = orderedMessages
+    .filter((message) => message.id !== userMessage.id)
+    .map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+
   return streamSSE(
     c,
     async (stream) => {
@@ -766,24 +965,44 @@ api.post("/conversations/:conversationId/messages", async (c) => {
         event: "message_start",
         data: JSON.stringify({ messageId: assistantMessageId }),
       });
-      const response =
-        existingAssistant?.content ??
-        generateDummyResponse(userMessage.content);
-      const characters = Array.from(response);
-      let interrupted = false;
+
+      const abortController = new AbortController();
       stream.onAbort(() => {
-        interrupted = true;
+        abortController.abort();
       });
-      for (let index = 0; index < characters.length; index += 24) {
-        const content = characters.slice(index, index + 24).join("");
-        if (interrupted || stream.aborted) return;
-        await stream.writeSSE({
-          event: "message_delta",
-          data: JSON.stringify({ content }),
+
+      let response: string;
+      if (existingAssistant) {
+        response = existingAssistant.content;
+        const characters = Array.from(response);
+        for (let index = 0; index < characters.length; index += 24) {
+          const content = characters.slice(index, index + 24).join("");
+          if (abortController.signal.aborted || stream.aborted) return;
+          await stream.writeSSE({
+            event: "message_delta",
+            data: JSON.stringify({ content }),
+          });
+          await stream.sleep(24);
+        }
+      } else {
+        response = await streamWorkspaceAnswer({
+          workspaceId: conversation.workspaceId,
+          ownerId: c.get("userId"),
+          question: userMessage.content,
+          readyDocumentCount: workspaceDocuments.length,
+          history,
+          signal: abortController.signal,
+          onDelta: async (content) => {
+            if (abortController.signal.aborted || stream.aborted) return;
+            await stream.writeSSE({
+              event: "message_delta",
+              data: JSON.stringify({ content }),
+            });
+          },
         });
-        await stream.sleep(24);
       }
-      if (interrupted || stream.aborted) return;
+
+      if (abortController.signal.aborted || stream.aborted) return;
       if (!existingAssistant) {
         await db.orm.public.Message.create({
           id: assistantMessageId,
@@ -800,10 +1019,11 @@ api.post("/conversations/:conversationId/messages", async (c) => {
       });
     },
     async (error, stream) => {
-      console.error("Chat response stream failed", {
-        conversationId: conversation.id,
-        error: error.message,
-      });
+      console.error(
+        "Chat response stream failed:",
+        conversation.id,
+        error instanceof Error ? (error.stack ?? error.message) : String(error),
+      );
       await stream.writeSSE({
         event: "message_error",
         data: JSON.stringify({
